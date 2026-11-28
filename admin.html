@@ -38,7 +38,17 @@
       <div class="card"><h2>PRÉSENCES</h2><div class="donut" id="donut"></div></div>
       <div class="card"><h2>PRÉSENTS PAR CÔTÉ</h2><div id="cotes"></div></div>
       <div class="card"><h2>INSCRIPTIONS (14 DERNIERS JOURS)</h2><div class="jours" id="jours"></div></div>
+      <div class="card"><h2>BOISSONS CHOISIES</h2><div id="boisGraph"></div></div>
     </section>
+    <section class="card"><h2>TABLES</h2>
+      <p class="nb">Vous décidez du nombre de tables et de leurs noms. Placez ensuite chaque invité dans la liste ci-dessous.</p>
+      <div class="tuiles" id="tablesBox"></div>
+      <form id="tf" class="af" novalidate><input id="tn" placeholder="Nom de la table (ex. Les Roses)"><input id="tp" type="number" min="1" placeholder="Places"><button class="btn" type="submit">Ajouter la table</button></form>
+      <p class="nb"><button id="tmulti" class="b2" type="button">Créer plusieurs tables d’un coup</button></p></section>
+    <section class="card"><h2>BOISSONS</h2>
+      <p class="nb">Les invités choisiront une boisson dans cette liste quand ils confirmeront leur présence. Elle s’affichera sur leur invitation au scan.</p>
+      <div id="boissonsBox"></div>
+      <form id="bf" class="af" novalidate><input id="bn" placeholder="Nom de la boisson (ex. Jus de bissap)"><button class="btn" type="submit">Ajouter la boisson</button></form></section>
     <section class="card" id="ajout" hidden><h2>AJOUTER UN INVITÉ</h2>
       <form id="af" class="af" novalidate><input id="an" placeholder="Nom"><input id="ap" placeholder="Post-nom"><input id="at" type="tel" placeholder="Téléphone"><select id="ac"></select><button class="btn" type="submit">Ajouter</button></form>
       <details class="imp"><summary>Importer plusieurs invités d’un coup</summary><p class="nb" id="impAide"></p>
@@ -51,8 +61,9 @@
         <select id="f"><option value="tous">Tous</option><option value="oui">Présents</option><option value="rep">Sans réponse</option><option value="non">Absents</option><option value="entre">Déjà entrés</option><option value="attente">Pas encore entrés</option></select>
       </div>
       <p id="nb" class="nb"></p>
-      <div class="tab"><table><thead><tr><th>NOM</th><th>CÔTÉ</th><th>TÉLÉPHONE</th><th>PRÉSENCE</th><th>ENTRÉE</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
+      <div class="tab"><table><thead><tr><th>NOM</th><th>CÔTÉ</th><th>TÉLÉPHONE</th><th>TABLE</th><th>BOISSON</th><th>PRÉSENCE</th><th>ENTRÉE</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
     </section>
+    <section class="card"><h2>SÉCURITÉ ET BONNES PRATIQUES</h2><div class="chk" id="conseils"></div></section>
     <section class="card"><h2>APRÈS LA FÊTE</h2>
       <p class="nb">Télécharge d’abord une sauvegarde Excel, puis efface toutes les fiches de la base (données personnelles).</p>
       <button id="purge" class="b2 danger">Effacer toutes les données</button></section>

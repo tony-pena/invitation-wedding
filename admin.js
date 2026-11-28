@@ -27,10 +27,10 @@ async function charger(){
     (j.documents || []).forEach(d => { const f = d.fields || {};
       tout.push({id:d.name.split('/').pop(), n:f.n?.stringValue || '', p:f.p?.stringValue || '', t:f.t?.stringValue || '',
         c:+(f.c?.integerValue || 0), o:+(f.o?.integerValue || 0), entre:!!f.entre?.booleanValue,
-        heure:f.heure?.timestampValue || '', date:f.date?.timestampValue || ''}); });
+        heure:f.heure?.timestampValue || '', date:f.date?.timestampValue || '', tab:f.tab?.stringValue || '', boisson:f.boisson?.stringValue || ''}); });
     tok = j.nextPageToken || '';
   } while(tok);
-  liste = tout; rendre();
+  await chargerReglages(); liste = tout; rendre();
 }
 const hr = h => h ? new Date(h).toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'}) : '';
 function rendre(){
@@ -48,13 +48,99 @@ function rendre(){
   const cn = jr.map(d => liste.filter(x => x.date && new Date(x.date).toDateString() === d.toDateString()).length), m = Math.max(1, ...cn);
   $('jours').replaceChildren(...jr.map((d, i) => { const c = el('div'), b = el('i');
     b.style.height = Math.round(cn[i] / m * 70) + 'px'; c.append(el('span', '', cn[i] || ''), b, el('span', '', d.getDate())); return c; }));
-  tableau();
+  tablesUI(); boissonsUI(); tableau();
 }
 const lien = id => (C.urlSite || location.origin).replace(/\/+$/, '') + '/?i=' + id;
 const chiffres = t => t.replace(/\D/g, '');
 const numWa = t => { const d = chiffres(t); if(t.trim().startsWith('+')) return d; if(d.startsWith('00')) return d.slice(2); return (C.indicatif || '') + d.replace(/^0+/, ''); };
 const msgWa = x => (C.messageWhatsapp || 'Bonjour {nom}, voici votre invitation au mariage de {1} & {2} : {lien}')
   .replace('{nom}', `${x.n} ${x.p}`).replace('{1}', C.prenom1).replace('{2}', C.prenom2).replace('{lien}', lien(x.id));
+/* ----- Réglages : tables et boissons ----- */
+let reglages = {tables:[], boissons:[]};
+const setUrl = `https://firestore.googleapis.com/v1/projects/${FB.projectId}/databases/(default)/documents/reglages/evenement`;
+const idCourt = () => Math.random().toString(36).slice(2, 8);
+const occ = id => liste.filter(x => x.tab === id && x.o !== 0).length;
+const nomTable = x => (reglages.tables.find(t => t.id === x.tab) || {}).nom || '';
+async function chargerReglages(){
+  const r = await api(`${setUrl}?key=${FB.apiKey}`);
+  if(!r.ok){ reglages = {tables:[], boissons:[]}; return; }
+  const f = (await r.json()).fields || {}, L = k => (f[k]?.arrayValue?.values || []).map(v => v.stringValue);
+  reglages = {tables:L('tables').map(s => { const [id, nom, pl] = s.split('|'); return {id, nom, places:+pl || 0}; }), boissons:L('boissons')};
+}
+async function sauverReglages(){
+  const A = a => ({arrayValue:a.length ? {values:a.map(s => ({stringValue:s}))} : {}});
+  const r = await api(`${setUrl}?key=${FB.apiKey}`, {method:'PATCH', body:JSON.stringify({fields:{tables:A(reglages.tables.map(t => `${t.id}|${t.nom}|${t.places}`)), boissons:A(reglages.boissons)}})});
+  if(!r.ok) alert('Enregistrement impossible. Vérifiez que les règles Firestore sont à jour.');
+  await chargerReglages(); rendre();
+}
+function tablesUI(){
+  const box = $('tablesBox'); box.replaceChildren();
+  reglages.tables.forEach(t => {
+    const n = occ(t.id), d = el('div', 'tuile'), h = el('div', 'tt'), b = el('div', 'barre'), s = el('i'), act = el('div', 'ta');
+    h.append(el('b', '', t.nom), el('span', n > t.places ? 'plein' : '', `${n} / ${t.places}`));
+    s.style.width = Math.min(100, t.places ? n / t.places * 100 : 0) + '%'; b.append(s);
+    const bn = el('button', '', 'Renommer'); bn.onclick = () => { const v = (prompt('Nom de la table :', t.nom) || '').replace(/\|/g, '').trim(); if(v){ t.nom = v.slice(0, 40); sauverReglages(); } };
+    const bp = el('button', '', 'Places'); bp.onclick = () => { const v = parseInt(prompt('Nombre de places :', t.places), 10); if(v > 0){ t.places = v; sauverReglages(); } };
+    const bs = el('button', '', 'Supprimer'); bs.onclick = () => { if(confirm(`Supprimer « ${t.nom} » ? Les invités placés ici n’auront plus de table.`)){ reglages.tables = reglages.tables.filter(x => x !== t); sauverReglages(); } };
+    act.append(bn, bp, bs); d.append(h, b, act); box.append(d);
+  });
+  if(!reglages.tables.length) box.append(el('p', 'nb', 'Aucune table pour le moment.'));
+}
+function boissonsUI(){
+  const box = $('boissonsBox'); box.replaceChildren();
+  reglages.boissons.forEach(b => {
+    const c = el('span', 'puce', b), x = el('button', '', '✕'); x.title = 'Retirer';
+    x.onclick = () => { reglages.boissons = reglages.boissons.filter(y => y !== b); sauverReglages(); }; c.append(x); box.append(c);
+  });
+  if(!reglages.boissons.length) box.append(el('p', 'nb', 'Aucune boisson pour le moment.'));
+  const cn = reglages.boissons.map(b => liste.filter(x => x.o === 1 && x.boisson === b).length), mx = Math.max(1, ...cn);
+  $('boisGraph').replaceChildren(...reglages.boissons.map((b, i) => {
+    const d = el('div', 'ligne'), l = el('div'), bar = el('div', 'barre'), s = el('i');
+    l.append(el('span', '', b), el('b', '', cn[i])); s.style.width = cn[i] / mx * 100 + '%'; bar.append(s); d.append(l, bar); return d; }));
+  if(!reglages.boissons.length) $('boisGraph').append(el('p', 'nb', 'Les choix des invités apparaîtront ici.'));
+}
+async function placer(x, id){
+  const t = reglages.tables.find(y => y.id === id);
+  if(t && occ(id) >= t.places && x.tab !== id && !confirm(`« ${t.nom} » est complète. Placer quand même ?`)){ tableau(); return; }
+  await api(`${base}/${x.id}?updateMask.fieldPaths=tab&key=${FB.apiKey}`, {method:'PATCH', body:JSON.stringify({fields:id ? {tab:{stringValue:id}} : {}})});
+  x.tab = id; rendre();
+}
+$('tf').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const nom = $('tn').value.replace(/\|/g, '').trim(), pl = parseInt($('tp').value, 10);
+  if(!nom || !(pl > 0) || reglages.tables.length >= 60) return;
+  reglages.tables.push({id:idCourt(), nom:nom.slice(0, 40), places:pl}); $('tf').reset(); sauverReglages();
+});
+$('tmulti').onclick = () => {
+  const n = parseInt(prompt('Combien de tables voulez-vous créer ?'), 10);
+  if(!(n > 0) || reglages.tables.length + n > 60) return;
+  const pl = parseInt(prompt('Nombre de places par table :', '8'), 10); if(!(pl > 0)) return;
+  const dep = reglages.tables.length; for(let i = 1; i <= n; i++) reglages.tables.push({id:idCourt(), nom:`Table ${dep + i}`, places:pl});
+  sauverReglages();
+};
+$('bf').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const v = $('bn').value.replace(/\|/g, '').trim().slice(0, 40);
+  if(!v || reglages.boissons.includes(v) || reglages.boissons.length >= 40) return;
+  reglages.boissons.push(v); $('bf').reset(); sauverReglages();
+});
+const CONSEILS = [
+  ['mdp', 'Mot de passe fort et unique', 'Au moins 12 caractères, jamais partagé par message. Changez-le après la fête.'],
+  ['deuxfa', 'Validation en deux étapes sur votre compte Google', 'Il donne accès à toute la base : c’est le maillon le plus important.'],
+  ['alertes', 'Surveiller l’onglet Utilisation de Firestore', 'À regarder dans les jours qui précèdent la fête.'],
+  ['sauv', 'Sauvegarde Excel', 'Cliquez sur « Exporter (Excel) » de temps en temps et gardez une copie.'],
+  ['donnees', 'Données personnelles', 'Prévenez les invités que les téléphones sont collectés, et effacez les fiches après l’événement.'],
+  ['appcheck', 'App Check (reCAPTCHA), facultatif', 'Bloque les robots qui rempliraient la base. Non activé pour l’instant.'],
+  ['liste', 'Liste fermée et lien personnel', 'Actif : seuls les invités créés par vous peuvent répondre.', true]
+];
+(() => {
+  let etat = {}; try{ etat = JSON.parse(localStorage.getItem('conseils') || '{}'); }catch(e){}
+  $('conseils').replaceChildren(...CONSEILS.map(([k, t, d, fixe]) => {
+    const l = el('label'), i = el('input'), s = el('span'), sm = el('small', '', d);
+    i.type = 'checkbox'; i.checked = !!fixe || !!etat[k]; i.disabled = !!fixe;
+    i.onchange = () => { etat[k] = i.checked; try{ localStorage.setItem('conseils', JSON.stringify(etat)); }catch(e){} };
+    s.append(el('b', '', t), sm); l.append(i, s); return l; }));
+})();
 const badge = (t, c) => el('span', 'badge ' + c, t);
 function tableau(){
   const q = $('q').value.trim().toLowerCase(), f = $('f').value;
@@ -66,12 +152,15 @@ function tableau(){
   $('nb').textContent = `${v.length} invité(s)` + (nd ? ` · ${nd} numéro(s) en double` : '');
   $('tb').replaceChildren(...v.map(x => {
     const tr = el('tr'), td = (...n) => { const e = el('td'); e.append(...n); return e; };
+    const sel = el('select'), vide = el('option', '', '—'); vide.value = ''; sel.append(vide);
+    reglages.tables.forEach(t => { const o = el('option', '', `${t.nom} (${Math.max(0, t.places - occ(t.id))} libres)`); o.value = t.id; sel.append(o); });
+    sel.value = reglages.tables.some(t => t.id === x.tab) ? x.tab : ''; sel.onchange = () => placer(x, sel.value);
     const act = td();
     if(chiffres(x.t).length >= 8){ const w = el('a', '', 'WhatsApp'); w.href = 'https://wa.me/' + numWa(x.t) + '?text=' + encodeURIComponent(msgWa(x)); w.target = '_blank'; w.rel = 'noopener'; act.append(w); }
     if(x.entre){ const b = el('button', '', 'Remettre à zéro'); b.onclick = () => raz(x); act.append(b); }
     if(x.o !== 2 && !x.entre){ const b = el('button', '', 'Réponse à zéro'); b.onclick = () => rep0(x); act.append(b); }
     const s = el('button', '', 'Supprimer'); s.onclick = () => suppr(x); act.append(s);
-    tr.append(td(el('b', '', `${x.n} ${x.p}`), ...(dup[chiffres(x.t)] > 1 ? [document.createTextNode(' '), badge('Doublon', 'b-no')] : [])), td(cotes[x.c] || ''), td(x.t), td(badge(['Absent','Présent','En attente'][x.o], ['b-no','b-ok','b-gr'][x.o])),
+    tr.append(td(el('b', '', `${x.n} ${x.p}`), ...(dup[chiffres(x.t)] > 1 ? [document.createTextNode(' '), badge('Doublon', 'b-no')] : [])), td(cotes[x.c] || ''), td(x.t), td(sel), td(x.boisson || '—'), td(badge(['Absent','Présent','En attente'][x.o], ['b-no','b-ok','b-gr'][x.o])),
       td(x.entre ? badge('Entré à ' + hr(x.heure), 'b-ok') : badge(x.o === 1 ? 'Pas encore' : '—', 'b-gr')), act);
     return tr; }));
 }
@@ -91,8 +180,8 @@ async function suppr(x){
 }
 function csv(){
   const e = s => { s = String(s ?? ''); if(/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-  const l = [['Nom','Post-nom','Téléphone','Côté','Présence','Entré','Heure d’entrée','Inscrit le']].concat(liste.map(x =>
-    [x.n, x.p, x.t, cotes[x.c] || '', ['Absent','Présent','En attente'][x.o], x.entre ? 'Oui' : 'Non', x.heure ? new Date(x.heure).toLocaleString('fr-FR') : '', x.date ? new Date(x.date).toLocaleDateString('fr-FR') : '']));
+  const l = [['Nom','Post-nom','Téléphone','Côté','Table','Boisson','Présence','Entré','Heure d’entrée','Inscrit le']].concat(liste.map(x =>
+    [x.n, x.p, x.t, cotes[x.c] || '', nomTable(x), x.boisson || '', ['Absent','Présent','En attente'][x.o], x.entre ? 'Oui' : 'Non', x.heure ? new Date(x.heure).toLocaleString('fr-FR') : '', x.date ? new Date(x.date).toLocaleDateString('fr-FR') : '']));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\ufeff' + l.map(r => r.map(e).join(';')).join('\r\n')], {type:'text/csv;charset=utf-8'}));
   a.download = 'invites.csv'; a.click();

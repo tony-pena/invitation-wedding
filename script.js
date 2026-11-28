@@ -98,7 +98,18 @@ async function lire(id){
   if(!r.ok) throw new Error('absent');
   const doc = await r.json(), f = doc.fields;
   return {n:f.n.stringValue, p:f.p.stringValue, t:f.t.stringValue, c:+f.c.integerValue, o:+f.o.integerValue,
-          entre:!!(f.entre && f.entre.booleanValue), heure:f.heure ? f.heure.timestampValue : '', maj:doc.updateTime};
+          entre:!!(f.entre && f.entre.booleanValue), heure:f.heure ? f.heure.timestampValue : '', maj:doc.updateTime, tab:f.tab ? f.tab.stringValue : '', boisson:f.boisson ? f.boisson.stringValue : ''};
+}
+
+/* Réglages de l’événement (tables et boissons, définis par l’administrateur) */
+let reglages = {tables:[], boissons:[]};
+async function lireReglages(){
+  try{
+    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${FB.projectId}/databases/(default)/documents/reglages/evenement?key=${FB.apiKey}`);
+    if(!r.ok) return;
+    const f = (await r.json()).fields || {}, L = k => (f[k]?.arrayValue?.values || []).map(v => v.stringValue);
+    reglages = {tables:L('tables').map(s => { const [id, nom] = s.split('|'); return {id, nom}; }), boissons:L('boissons')};
+  }catch(e){}
 }
 
 /* Contrôle d’entrée (accueil) : un seul passage par code */
@@ -154,11 +165,14 @@ function remplirVerif(d){
   $('vNom').textContent = `${d.n} ${d.p}`;
   $('vInfos').textContent = `${cotes[d.c] || ''} · ${d.o === 1 ? 'Présence confirmée' : d.o === 0 ? 'Absence annoncée' : 'Sans réponse'}`;
   $('vTel').textContent = d.t;
+  const t = reglages.tables.find(x => x.id === d.tab);
+  $('vTable').textContent = base && d.o === 1 ? `Table : ${t ? t.nom : 'à venir'}` : '';
+  $('vBoisson').textContent = base && d.o === 1 && d.boisson ? `Boisson : ${d.boisson}` : '';
 }
 if(idScan && base){
   scan = true; $('intro').remove(); $('verif').hidden = false;
   $('vEtat').textContent = 'Vérification…'; $('vNom').textContent = '…';
-  lire(idScan).then(d => { courant = d; remplirVerif(d); statut(d); if(d.o === 1) $('vQr').hidden = false; }).catch(() => {
+  Promise.all([lire(idScan), lireReglages()]).then(([d]) => { courant = d; remplirVerif(d); statut(d); if(d.o === 1) $('vQr').hidden = false; }).catch(() => {
     $('vEtat').textContent = 'Code non reconnu'; $('vNom').textContent = 'Invitation introuvable'; $('vInfos').textContent = ''; $('vTel').textContent = '';
   });
 } else if(mi){
@@ -166,14 +180,52 @@ if(idScan && base){
 }
 if(scan) $('vOk').onclick = () => { $('verif').hidden = true; history.replaceState(null,'',location.pathname); afficherSite(); };
 
-/* Ouverture de l’enveloppe */
-if(!scan) $('ouvrir').addEventListener('click', function(){
-  this.disabled = true;
-  const intro = $('intro'), k = calme ? 0.05 : 1;
-  intro.classList.add('open');
-  setTimeout(() => intro.classList.add('fin'), 2900*k);
-  setTimeout(() => { intro.remove(); afficherSite(); }, 4100*k);
-});
+/* Bouquets, cœurs et confettis qui tombent doucement */
+const ch = $('chute');
+if(ch && !calme){
+  const E = ['💐','🌸','🌷','🌹','💕','🤍','💖','🌼','❤️','✨','🥂','🎊'], n = innerWidth < 600 ? 12 : 18;
+  for(let i = 0; i < n; i++){
+    const s = document.createElement('span');
+    s.textContent = E[i % E.length];
+    s.style.cssText = `--l:${(Math.random() * 92 + 2).toFixed(1)}%;--s:${Math.round(18 + Math.random() * 12)}px;--d:${(11 + Math.random() * 8).toFixed(1)}s;--w:${(-Math.random() * 16).toFixed(1)}s;--x:${Math.round((Math.random() - .5) * 70)}px;--r:${Math.round(Math.random() * 50 + 10)}deg`;
+    ch.append(s);
+  }
+}
+
+/* Pluie douce de fleurs et de cœurs sur l’écran d’ouverture */
+let pluie = null;
+function arreterPluie(){
+  if(!pluie) return;
+  clearInterval(pluie.t); const b = pluie.box; b.classList.add('stop'); setTimeout(() => b.remove(), 900); pluie = null;
+}
+if(!scan && !calme){
+  const box = $('petales'), sym = ['💐','🌸','🌷','🌹','🌼','💕','❤️','🤍','💗','🥰','✨'], max = innerWidth < 500 ? 12 : 20;
+  const lancer = () => {
+    if(box.childElementCount >= max) return;
+    const p = document.createElement('span'), i = document.createElement('i'), r = Math.random;
+    p.className = 'p'; i.textContent = sym[Math.floor(r() * sym.length)];
+    p.style.cssText = `left:${(r() * 96).toFixed(1)}%;font-size:${(16 + r() * 16).toFixed(0)}px;animation-duration:${(10 + r() * 7).toFixed(1)}s;--dx:${(r() * 80 - 40).toFixed(0)}px;--r:${(r() * 200 - 100).toFixed(0)}deg`;
+    i.style.animationDuration = (3 + r() * 3).toFixed(1) + 's';
+    p.append(i); p.addEventListener('animationend', () => p.remove()); box.append(p);
+  };
+  for(let k = 0; k < 6; k++) setTimeout(lancer, k * 350);
+  pluie = {box, t:setInterval(lancer, 900)};
+}
+
+/* Ouverture de l’enveloppe : un toucher sur l’enveloppe suffit */
+if(!scan){
+  const env = $('ouvrir'); let ouvert = false;
+  const ouvrir = () => {
+    if(ouvert) return; ouvert = true;
+    arreterPluie();
+    const intro = $('intro'), k = calme ? 0.05 : 1;
+    intro.classList.add('open');
+    setTimeout(() => intro.classList.add('fin'), 2900*k);
+    setTimeout(() => { intro.remove(); afficherSite(); }, 4100*k);
+  };
+  env.addEventListener('click', ouvrir);
+  env.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); ouvrir(); } });
+}
 
 /* Enregistrement de l’invité */
 const form = $('form'), err = $('err');
@@ -213,18 +265,26 @@ async function faireCarte(d, url){
 const idPerso = new URLSearchParams(location.search).get('i');
 let perso = null;
 const cloture = () => C.limiteISO && Date.now() > new Date(C.limiteISO);
+function dessinerBoissons(){
+  const box = $('boissons'); box.replaceChildren();
+  reglages.boissons.forEach(b => {
+    const l = document.createElement('label'), i = document.createElement('input'), s = document.createElement('span');
+    i.type = 'radio'; i.name = 'boisson'; i.value = b; s.textContent = b; l.append(i, s); box.append(l);
+  });
+}
+form.addEventListener('change', () => { $('boissonsBox').hidden = !(reglages.boissons.length && form.elements.pres && form.elements.pres.value === 'oui'); });
 const carteInvite = (d, id) => faireCarte(d, (C.urlSite || location.origin + location.pathname) + '?id=' + id);
 function sans(t){ $('sans').textContent = t; $('sans').hidden = false; $('repP').hidden = true; $('clos').hidden = true; }
-async function repondre(id, o){
-  const r = await fetch(`${base}/${encodeURIComponent(id)}?updateMask.fieldPaths=o&updateMask.fieldPaths=rep&currentDocument.updateTime=${encodeURIComponent(perso.maj)}&key=${FB.apiKey}`,
-    {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({fields:{o:I(o), rep:{timestampValue:new Date().toISOString()}}})});
+async function repondre(id, o, b){
+  const r = await fetch(`${base}/${encodeURIComponent(id)}?updateMask.fieldPaths=o&updateMask.fieldPaths=rep${b ? '&updateMask.fieldPaths=boisson' : ''}&currentDocument.updateTime=${encodeURIComponent(perso.maj)}&key=${FB.apiKey}`,
+    {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({fields:{o:I(o), rep:{timestampValue:new Date().toISOString()}, ...(b ? {boisson:S(b)} : {})}})});
   if(!r.ok) throw new Error('rep');
 }
 if(base && !scan){
   $('champs').hidden = true;
   if(!idPerso) sans('Cette invitation est personnelle : utilisez le lien que les mariés vous ont envoyé.');
-  else lire(idPerso).then(async d => {
-    perso = d; $('salut').textContent = `${d.n} ${d.p}`;
+  else Promise.all([lire(idPerso), lireReglages()]).then(async ([d]) => {
+    perso = d; dessinerBoissons(); $('salut').textContent = `${d.n} ${d.p}`;
     if(d.o === 2){ if(cloture()) sans('Les réponses sont closes. Merci !'); return; }
     $('repP').hidden = true; $('clos').hidden = true; $('boite').hidden = false; form.hidden = true;
     if(d.o === 0) $('merci').hidden = false;
@@ -240,8 +300,9 @@ form.addEventListener('submit', async e => {
   if(base){
     if(!perso || perso.o !== 2) return;
     if(!g('pres')){ err.textContent = 'Merci de choisir Oui ou Non.'; return; }
+    if(g('pres') === 'oui' && reglages.boissons.length && !g('boisson')){ err.textContent = 'Merci de choisir une boisson.'; return; }
     const o = g('pres') === 'oui' ? 1 : 0, btn = form.querySelector('[type=submit]'); btn.disabled = true;
-    try{ await repondre(idPerso, o); }
+    try{ await repondre(idPerso, o, o ? g('boisson') : ''); }
     catch(x){ err.textContent = 'L’enregistrement a échoué. Vérifiez votre connexion puis réessayez.'; btn.disabled = false; return; }
     perso.o = o; form.hidden = true;
     if(!o){ $('merci').hidden = false; return; }
