@@ -2,8 +2,8 @@
    MODIFIEZ ICI VOS TEXTES — tout le reste s’adapte seul
    ===================================================== */
 const CONTENU = {
-  prenom1: "Prénom 1",
-  prenom2: "Prénom 2",
+  prenom1: "Parker",
+  prenom2: "Rosy",
   dateISO: "2027-06-12T14:00:00",          // date et heure exactes (pour le compte à rebours)
   dateTexte: "samedi 12 juin 2027",
   salle: "Nom de la salle",
